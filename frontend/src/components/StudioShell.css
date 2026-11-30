@@ -1,0 +1,97 @@
+.kf-shell {
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg-canvas);
+}
+
+.kf-sidebar {
+  width: 224px;
+  flex-shrink: 0;
+  background: var(--bg-surface-low);
+  border-right: 1px solid var(--border-hairline);
+  padding: 20px 14px;
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+}
+
+.kf-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 4px 6px 22px;
+}
+
+.kf-brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: var(--amber-container);
+  color: #ffffff;
+  font-family: var(--font-script);
+  font-weight: 700;
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.kf-brand-title {
+  font-weight: 700;
+  font-size: 17px;
+  color: var(--ink-primary);
+}
+
+.kf-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kf-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.kf-nav-link .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.kf-nav-link:hover {
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+}
+
+.kf-nav-link.active {
+  background: var(--amber-container);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.kf-shell-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.kf-content-area {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 860px) {
+  .kf-sidebar {
+    display: none;
+  }
+}

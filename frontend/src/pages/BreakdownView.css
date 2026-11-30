@@ -1,0 +1,114 @@
+.kf-breakdown-wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 26px 32px 64px;
+}
+
+.kf-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin: 22px 0 28px;
+}
+
+.kf-kpi-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-xs);
+}
+
+.kf-kpi-label {
+  font-family: var(--font-script);
+  font-size: 11px;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+}
+
+.kf-kpi-value {
+  margin-top: 6px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.kf-breakdown-columns {
+  display: grid;
+  grid-template-columns: 340px 1fr;
+  gap: 22px;
+  align-items: start;
+}
+
+.kf-cast-panel,
+.kf-stripboard-panel {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: var(--shadow-xs);
+}
+
+.kf-cast-row {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  margin-top: 10px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.kf-cast-row:hover {
+  background: var(--bg-surface-low);
+}
+
+.kf-cast-row.selected {
+  border-color: var(--amber-container);
+  background: var(--amber-tint);
+}
+
+.kf-progress-track {
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--bg-surface-mid);
+  margin-top: 8px;
+  overflow: hidden;
+}
+
+.kf-progress-fill {
+  height: 100%;
+  background: var(--amber-container);
+  border-radius: var(--radius-full);
+}
+
+.kf-strip-row {
+  display: grid;
+  grid-template-columns: 74px 1fr 110px 90px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  margin-top: 10px;
+  font-family: var(--font-script);
+  font-size: 12px;
+}
+
+.kf-strip-row.night {
+  background: #f4f1ea;
+  border-left: 4px solid var(--ai-primary);
+}
+
+.kf-strip-row.day {
+  background: #ffffff;
+  border-left: 4px solid var(--amber-bright);
+}
+
+@media (max-width: 980px) {
+  .kf-kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .kf-breakdown-columns {
+    grid-template-columns: 1fr;
+  }
+}

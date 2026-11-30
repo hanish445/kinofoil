@@ -1,0 +1,112 @@
+@keyframes kfFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes kfPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kfPulseDot {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.45);
+    opacity: 0.55;
+  }
+}
+
+@keyframes kfFloatAmbient {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+/* Page & Card Entrance Classes */
+.kf-page-enter {
+  animation: kfFadeSlideUp 0.55s var(--ease-out-expo) both;
+}
+
+.kf-stagger-1 {
+  animation: kfFadeSlideUp 0.6s var(--ease-out-expo) 0.06s both;
+}
+.kf-stagger-2 {
+  animation: kfFadeSlideUp 0.6s var(--ease-out-expo) 0.14s both;
+}
+.kf-stagger-3 {
+  animation: kfFadeSlideUp 0.6s var(--ease-out-expo) 0.22s both;
+}
+.kf-stagger-4 {
+  animation: kfFadeSlideUp 0.6s var(--ease-out-expo) 0.3s both;
+}
+
+/* Scroll-Triggered Reveal */
+.kf-reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 0.7s var(--ease-out-expo),
+    transform 0.7s var(--ease-out-expo);
+  will-change: opacity, transform;
+}
+
+.kf-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Parallax Layer Optimization */
+.kf-parallax-layer {
+  will-change: transform;
+  transition: transform 0.08s linear;
+}
+
+/* Interactive Card & Button Micro-Transitions */
+.kf-card-hover {
+  transition: transform 0.28s var(--ease-out-expo),
+    box-shadow 0.28s var(--ease-out-expo),
+    border-color 0.28s ease;
+}
+
+.kf-card-hover:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--border-strong);
+}
+
+.kf-btn-transition {
+  transition: transform 0.18s var(--ease-spring),
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.kf-btn-transition:active {
+  transform: scale(0.97);
+}
+
+.kf-popover-enter {
+  animation: kfPopoverIn 0.26s var(--ease-out-expo) both;
+}
+
+.kf-live-dot {
+  animation: kfPulseDot 2.2s infinite ease-in-out;
+}
