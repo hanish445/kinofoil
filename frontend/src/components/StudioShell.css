@@ -63,6 +63,15 @@
   transition: background-color 0.16s ease, color 0.16s ease;
 }
 
+.kf-nav-enter {
+  animation: kf-nav-enter 320ms cubic-bezier(.2,.8,.2,1) both;
+}
+
+@keyframes kf-nav-enter {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
 .kf-nav-link .material-symbols-outlined {
   font-size: 18px;
 }

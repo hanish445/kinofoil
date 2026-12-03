@@ -81,6 +81,14 @@ function blocksToFountain(blocks) {
       if (b.type === "parenthetical" || b.type === "dialogue") {
         return val;
       }
+      if (
+        b.type === "action" &&
+        val.trim() === val.trim().toLocaleUpperCase() &&
+        /\p{L}/u.test(val) &&
+        val.trim().length <= 42
+      ) {
+        return `\n!${val}\n`;
+      }
       return `\n${val}`;
     })
     .filter(Boolean)
@@ -296,6 +304,9 @@ export default function ScreenplayEditor() {
   const blockRefs = useRef({});
   const pendingFocusId = useRef(null);
   const imageInputRef = useRef(null);
+  const saveTimerRef = useRef(null);
+  const pendingSaveRef = useRef(null);
+  const saveVersionRef = useRef(0);
 
   const [inspectorTab, setInspectorTab] = useState("dialogue");
   const [selectedDialogueId, setSelectedDialogueId] = useState(null);
@@ -321,6 +332,14 @@ export default function ScreenplayEditor() {
   useEffect(() => {
     setGenUsage(getScriptGenerationUsage(id));
     setSnapshots(getDraftSnapshots(id));
+  }, [id]);
+
+  useEffect(() => () => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    const pending = pendingSaveRef.current;
+    if (pending?.id === id) {
+      updateScript(id, { content: pending.content, blocks: pending.blocks });
+    }
   }, [id]);
 
   // Global Ctrl+F shortcut for Find & Replace
@@ -352,13 +371,10 @@ export default function ScreenplayEditor() {
       });
 
       const parsedInit = parseFountainClient(data.content || "");
-      if (parsedInit.blocks.length > 0) {
-        const mapped = parsedInit.blocks.map((b) => ({
-          id: b.id,
-          type: b.type,
-          text: b.text,
-          revColor: "none",
-        }));
+      if ((Array.isArray(data.blocks) && data.blocks.length > 0) || parsedInit.blocks.length > 0) {
+        const mapped = Array.isArray(data.blocks) && data.blocks.length > 0
+          ? data.blocks
+          : parsedInit.blocks.map((b) => ({ id: b.id, type: b.type, text: b.text, revColor: "none" }));
         setBlocks(mapped);
         setFocusedId(mapped[0].id);
       } else {
@@ -399,13 +415,21 @@ export default function ScreenplayEditor() {
   const persistBlocks = (nextBlocks) => {
     setBlocks(nextBlocks);
     setSaveState("Saving...");
-    const serialized = blocksToFountain(nextBlocks);
-    updateScript(id, { content: serialized }).then(() => {
-      setTimeout(
-        () => setSaveState("Saved"),
-        studioConfig.autosaveDelayMs || 300
-      );
-    });
+    const draft = { id, content: blocksToFountain(nextBlocks), blocks: nextBlocks };
+    pendingSaveRef.current = draft;
+    const version = ++saveVersionRef.current;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(async () => {
+      try {
+        await updateScript(id, { content: draft.content, blocks: draft.blocks });
+        if (version === saveVersionRef.current) {
+          pendingSaveRef.current = null;
+          setSaveState("Saved");
+        }
+      } catch {
+        if (version === saveVersionRef.current) setSaveState("Save failed");
+      }
+    }, studioConfig.autosaveDelayMs || 300);
   };
 
   const handleSaveTitlePage = (e) => {
@@ -416,8 +440,34 @@ export default function ScreenplayEditor() {
     setScript((prev) =>
       prev ? { ...prev, title: updatedTitle, titlePage: nextTitlePage } : prev
     );
-    updateScript(id, { title: updatedTitle, titlePage: nextTitlePage });
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    pendingSaveRef.current = null;
+    saveVersionRef.current++;
+    updateScript(id, { title: updatedTitle, titlePage: nextTitlePage, content: rawText, blocks });
     setShowTitlePageModal(false);
+  };
+
+  const handleRevisionColorChange = (color) => {
+    setRevisionColor(color);
+    if (!focusedBlock) return;
+    const next = blocks.map((block) => block.id === focusedBlock.id
+      ? { ...block, revColor: color }
+      : block);
+    persistBlocks(next);
+  };
+
+  const handleSaveProject = async () => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    pendingSaveRef.current = null;
+    saveVersionRef.current++;
+    setSaveState("Saving...");
+    try {
+      const saved = await updateScript(id, { title: script?.title, titlePage, content: rawText, blocks });
+      if (!saved) throw new Error("Project could not be saved.");
+      setSaveState("Saved");
+    } catch {
+      setSaveState("Save failed");
+    }
   };
 
   const focusedBlock = useMemo(
@@ -774,16 +824,6 @@ export default function ScreenplayEditor() {
     setShowSnapshotsModal(false);
   };
 
-  const handleSheetBackgroundClick = (e) => {
-    if (e.target === e.currentTarget) {
-      const last = blocks[blocks.length - 1];
-      if (last) {
-        setFocusedId(last.id);
-        blockRefs.current[last.id]?.focus();
-      }
-    }
-  };
-
   const handleAnalyzeDialogueContext = async () => {
     if (!selectedDialogueBlock || !selectedDialogueBlock.text.trim()) return;
     setAiLoading(true);
@@ -918,6 +958,26 @@ export default function ScreenplayEditor() {
 
   const renderRows = useMemo(() => buildRenderRows(blocks), [blocks]);
 
+  const renderPages = useMemo(() => {
+    const pages = [[]];
+    let usedLines = 0;
+    renderRows.forEach((row) => {
+      const rowBlocks = row.kind === "dual" ? [...row.left, ...row.right] : [row.block];
+      const lines = rowBlocks.reduce((sum, block) => {
+        const width = block.type === "dialogue" ? 38 : block.type === "parenthetical" ? 34 : 62;
+        const textLines = Math.max(1, Math.ceil((block.text || "").length / width));
+        return sum + textLines + (block.type === "slugline" ? 2 : 1);
+      }, row.kind === "dual" ? 1 : 0);
+      if (usedLines && usedLines + lines > 54) {
+        pages.push([]);
+        usedLines = 0;
+      }
+      pages[pages.length - 1].push(row);
+      usedLines += lines;
+    });
+    return pages;
+  }, [renderRows]);
+
   const blockSpeakerMap = useMemo(() => {
     let lastSpeaker = "";
     return blocks.map((b) => {
@@ -1033,29 +1093,33 @@ export default function ScreenplayEditor() {
               </p>
             ) : (
               <div className="kf-scene-list">
-                {parsed.scenes.map((scene) => (
-                  <button
-                    key={scene.id}
-                    type="button"
-                    draggable
-                    onDragStart={() => setDraggedSceneNum(scene.number)}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setDragOverSceneNum(scene.number);
-                    }}
-                    onDragLeave={() => setDragOverSceneNum(null)}
-                    onDrop={() => handleSceneDrop(scene.number)}
-                    onClick={() => setActiveSceneNum(scene.number)}
-                    className={`kf-scene-item ${
-                      scene.number === activeScene.number ? "active" : ""
-                    } ${dragOverSceneNum === scene.number ? "drag-over" : ""}`}
-                  >
-                    <div className="kf-scene-item-top">
-                      <span>⋮⋮ SCENE {String(scene.number).padStart(2, "0")}</span>
-                      <span>P.{scene.page}</span>
-                    </div>
-                    <div className="kf-scene-item-slug">{scene.slugline}</div>
-                  </button>
+                {parsed.scenes.map((scene, sceneIndex) => (
+                  <React.Fragment key={scene.id}>
+                    {(sceneIndex === 0 || parsed.scenes[sceneIndex - 1].act !== scene.act) && (
+                      <div className="kf-act-divider">{scene.act}</div>
+                    )}
+                    <button
+                      type="button"
+                      draggable
+                      onDragStart={() => setDraggedSceneNum(scene.number)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverSceneNum(scene.number);
+                      }}
+                      onDragLeave={() => setDragOverSceneNum(null)}
+                      onDrop={() => handleSceneDrop(scene.number)}
+                      onClick={() => setActiveSceneNum(scene.number)}
+                      className={`kf-scene-item ${
+                        scene.number === activeScene.number ? "active" : ""
+                      } ${dragOverSceneNum === scene.number ? "drag-over" : ""}`}
+                    >
+                      <div className="kf-scene-item-top">
+                        <span>⋮⋮ SCENE {String(scene.number).padStart(2, "0")}</span>
+                        <span>P.{scene.page}</span>
+                      </div>
+                      <div className="kf-scene-item-slug">{scene.slugline}</div>
+                    </button>
+                  </React.Fragment>
                 ))}
               </div>
             )}
@@ -1069,7 +1133,7 @@ export default function ScreenplayEditor() {
             <div className="kf-stat-row">
               <span>PAGES / MIN</span>
               <strong>
-                {parsed.stats.totalPages}p (~{parsed.stats.estimatedMinutes}m)
+                {renderPages.length}p (~{renderPages.length}m)
               </strong>
             </div>
             <div className="kf-stat-row">
@@ -1104,7 +1168,7 @@ export default function ScreenplayEditor() {
                   className="kf-action-btn"
                 >
                   <span className="material-symbols-outlined">article</span>
-                  <span>Title Page</span>
+                  <span>Project Name &amp; Title Page</span>
                 </button>
 
                 <button
@@ -1128,6 +1192,11 @@ export default function ScreenplayEditor() {
 
                 <div className="kf-deck-divider" />
 
+                <button type="button" onClick={handleSaveProject} className="kf-action-btn primary-save">
+                  <span className="material-symbols-outlined">save</span>
+                  <span>Save Project</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() =>
@@ -1140,7 +1209,7 @@ export default function ScreenplayEditor() {
                   className="kf-action-btn primary-save"
                 >
                   <span className="material-symbols-outlined">download</span>
-                  <span>Save .fountain</span>
+                  <span>Export .fountain</span>
                 </button>
 
                 <button
@@ -1192,7 +1261,7 @@ export default function ScreenplayEditor() {
                   <select
                     aria-label="Revision Color"
                     value={revisionColor}
-                    onChange={(e) => setRevisionColor(e.target.value)}
+                    onChange={(e) => handleRevisionColorChange(e.target.value)}
                     className="kf-mode-select"
                   >
                     {REVISION_COLORS.map((rc) => (
@@ -1288,18 +1357,15 @@ export default function ScreenplayEditor() {
           )}
 
           {/* Archival 8.5" US Letter Manuscript Sheet */}
-          <div
-            className="kf-manuscript-sheet"
-            onClick={handleSheetBackgroundClick}
-          >
-            <div className="kf-sheet-meta">
-              <span>
-                {(titlePage.title || script?.title || "UNTITLED").toUpperCase()}
-              </span>
-              <span>PAGE {parsed.stats.totalPages}</span>
-            </div>
+          <div className="kf-manuscript-pages">
+            {renderPages.map((pageRows, pageIndex) => (
+            <div className="kf-manuscript-sheet" key={`page-${pageIndex}`}>
+              <div className="kf-sheet-meta">
+                <span>{(titlePage.title || script?.title || "UNTITLED").toUpperCase()}</span>
+                <span>PAGE {pageIndex + 1} OF {renderPages.length}</span>
+              </div>
 
-            {renderRows.map((row) => {
+            {pageRows.map((row) => {
               if (row.kind === "dual") {
                 return (
                   <div key={row.id} className="kf-dual-dialogue-grid">
@@ -1415,6 +1481,8 @@ export default function ScreenplayEditor() {
                 />
               );
             })}
+            </div>
+            ))}
           </div>
         </section>
 
@@ -1506,7 +1574,7 @@ export default function ScreenplayEditor() {
                 >
                   {selectedDialogueBlock && selectedDialogueBlock.text.trim()
                     ? `${selectedDialogueBlock.speaker}: "${selectedDialogueBlock.text}"`
-                    : "Click inside any Dialogue line on the sheet to analyze the scene context and suggest stronger phrasing."}
+                    : "Click inside any Dialogue line to analyze its story context and suggest different approaches in the screenplay’s language."}
                 </p>
 
                 {selectedDialogueBlock && selectedDialogueBlock.text.trim() && (
@@ -1519,7 +1587,7 @@ export default function ScreenplayEditor() {
                       style={{ width: "100%", justifyContent: "center" }}
                     >
                       {aiLoading
-                        ? "Analyzing Scene Context..."
+                        ? "Analyzing Full Screenplay..."
                         : "Analyze & Suggest Better Lines"}
                     </button>
 
@@ -1848,7 +1916,7 @@ export default function ScreenplayEditor() {
               }}
             >
               <h2 style={{ margin: 0, fontSize: "18px" }}>
-                Screenplay Title Page
+                Project Name &amp; Title Page
               </h2>
               <button
                 type="button"
@@ -1861,7 +1929,7 @@ export default function ScreenplayEditor() {
 
             <form onSubmit={handleSaveTitlePage}>
               <div className="kf-field-group">
-                <label>Title</label>
+                <label>Project Name / Screenplay Title</label>
                 <input
                   className="kf-input"
                   value={titlePage.title}

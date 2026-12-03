@@ -1,38 +1,52 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { NavLink, Link, useParams } from "react-router-dom";
 import {
   getAiConfig,
   getLastActiveScriptId,
   applyVisualSettings,
+  fetchScripts,
 } from "../api/client";
 import "./StudioShell.css";
 
 export default function StudioShell({ children, scriptId }) {
   const params = useParams();
   const currentId = params.id || scriptId || getLastActiveScriptId();
+  const [projects, setProjects] = useState([]);
   const aiConfig = getAiConfig();
 
   useEffect(() => {
     applyVisualSettings(aiConfig);
   }, [aiConfig]);
 
+  useEffect(() => {
+    let active = true;
+    fetchScripts().then((items) => {
+      if (active) setProjects(items);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const projectId = projects.some((project) => project.id === currentId)
+    ? currentId
+    : projects.find((project) => project.id === getLastActiveScriptId())?.id || projects[0]?.id;
+
   const workspaceLinks = [
     { to: "/library", icon: "folder_open", label: "Project Scripts" },
-    {
-      to: currentId ? `/editor/${currentId}` : "/library",
+    ...(projects.length ? [{
+      to: projectId ? `/editor/${projectId}` : "/library",
       icon: "edit_note",
       label: "Screenplay Editor",
     },
     {
-      to: currentId ? `/beats/${currentId}` : "/library",
+      to: projectId ? `/beats/${projectId}` : "/library",
       icon: "dashboard_customize",
       label: "Beat Board",
     },
     {
-      to: currentId ? `/breakdown/${currentId}` : "/library",
+      to: projectId ? `/breakdown/${projectId}` : "/library",
       icon: "rule",
       label: "Breakdown & Cast",
-    },
+    }] : []),
     {
       to: "/settings",
       icon: "tune",
@@ -54,11 +68,12 @@ export default function StudioShell({ children, scriptId }) {
               <NavLink
                 key={item.label}
                 to={item.to}
+                style={{ animationDelay: `${workspaceLinks.indexOf(item) * 45}ms` }}
                 className={({ isActive }) =>
                   isActive &&
                   !(item.to === "/library" && item.label !== "Project Scripts")
-                    ? "kf-nav-link active"
-                    : "kf-nav-link"
+                    ? "kf-nav-link active kf-nav-enter"
+                    : "kf-nav-link kf-nav-enter"
                 }
               >
                 <span className="material-symbols-outlined">{item.icon}</span>

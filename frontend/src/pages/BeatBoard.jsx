@@ -9,7 +9,7 @@ import {
 } from "../api/client";
 import "./BeatBoard.css";
 
-const ACTS = ["ACT I", "ACT II-A", "ACT II-B", "ACT III"];
+const ACTS = ["ACT I", "ACT II-A", "ACT II-B", "ACT III", "ACT IV"];
 
 export default function BeatBoard() {
   const { id } = useParams();

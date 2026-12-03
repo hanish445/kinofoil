@@ -6,6 +6,54 @@ const {
   parseJsonSafe,
 } = require("../services/ollamaService");
 
+function normalizeDialogue(line) {
+  return String(line || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function similarDialogue(left, right) {
+  const a = normalizeDialogue(left);
+  const b = normalizeDialogue(right);
+  if (!a || !b) return true;
+  if (a === b) return true;
+  const tokensA = new Set(a.split(/\s+/));
+  const tokensB = new Set(b.split(/\s+/));
+  const overlap = [...tokensA].filter((token) => tokensB.has(token)).length;
+  const jaccard = overlap / new Set([...tokensA, ...tokensB]).size;
+  if (jaccard >= 0.84) return true;
+
+  const previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    let diagonal = previous[0];
+    previous[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const above = previous[j];
+      previous[j] = Math.min(
+        previous[j] + 1,
+        previous[j - 1] + 1,
+        diagonal + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+      diagonal = above;
+    }
+  }
+  return 1 - previous[b.length] / Math.max(a.length, b.length) >= 0.88;
+}
+
+function distinctTakes(takes, original, already = []) {
+  const accepted = [...already];
+  for (const take of Array.isArray(takes) ? takes : []) {
+    const line = String(take?.line || "").trim();
+    if (!line || similarDialogue(line, original) || accepted.some((item) => similarDialogue(line, item.line))) continue;
+    accepted.push({ reason: String(take.reason || "A different response shaped by the full story context."), line });
+    if (accepted.length === 3) break;
+  }
+  return accepted;
+}
+
 // POST /api/ai/ping
 router.post("/ping", async (req, res) => {
   const started = Date.now();
@@ -29,31 +77,44 @@ router.post("/alt-takes", async (req, res) => {
   const { character, dialogue, sceneContext, config } = req.body || {};
 
   try {
-    const result = await generateOllamaText({
-      systemPrompt: `You are an experienced script editor.
-Read the FULL ACTIVE SCENE TRANSCRIPT carefully—understand the setting, stakes, preceding action, and emotional tension between characters.
-Analyze why the ORIGINAL LINE could be sharper, more natural, or richer in subtext given this exact scene context.
-Provide a concise 1-2 sentence analysis of the scene dynamic, followed by 3 improved ways to write the line that fit this specific moment.
+    const systemPrompt = `You are a screenplay editor. Read and reason over the COMPLETE screenplay, not only the selected scene. Locate the selected moment, then track the preceding events, stakes, speaker's goal, relationships, established facts, and the speaker's voice. Detect the dominant language of the screenplay's spoken dialogue and write all suggested lines naturally in that language.
+Privately decide what the speaker is trying to achieve in this moment. Give three genuinely different ways to achieve that same dramatic purpose: one can use subtext or evasion, one can use a distinct emotional tactic such as humor, challenge, or reassurance when it fits the character, and one can use a different image or direct approach. Preserve continuity and intent, but do not merely paraphrase, lightly edit, or repeat the original. Do not copy a full clause from the original. Make the three lines distinct from each other.
+Provide a concise 1-2 sentence analysis grounded in specific story context, then the three spoken lines.
 Return ONLY valid JSON:
 {
-  "contextNote": "1-2 sentence analysis of what this moment needs based on the scene.",
+  "contextNote": "1-2 sentence analysis grounded in the full screenplay.",
   "takes": [
     { "reason": "Why this version works in context", "line": "Improved spoken dialogue without character name" }
   ]
-}`,
-      userPrompt: `SPEAKER: ${character || "CHARACTER"}
+}`;
+    const userPrompt = `SPEAKER: ${character || "CHARACTER"}
 ORIGINAL LINE: "${dialogue || ""}"
 
-FULL ACTIVE SCENE TRANSCRIPT:
-${sceneContext || "No additional scene lines."}`,
-      overrideConfig: config || {},
-      jsonMode: true,
-    });
+COMPLETE SCREENPLAY (use all scenes to understand context and continuity):
+${sceneContext || "No screenplay context provided."}`;
+    const first = await generateOllamaText({ systemPrompt, userPrompt, overrideConfig: config || {}, jsonMode: true });
+    const parsed = parseJsonSafe(first.text);
+    let takes = distinctTakes(parsed.takes, dialogue);
+    let contextNote = parsed.contextNote || "";
 
-    const parsed = parseJsonSafe(result.text);
+    if (takes.length < 3) {
+      const retry = await generateOllamaText({
+        systemPrompt: `${systemPrompt}\nThe previous attempt repeated or closely copied the original or another option. Create fresh lines using different tactics. Do not use any of the rejected lines.`,
+        userPrompt: `${userPrompt}\n\nREJECTED LINES THAT MUST NOT APPEAR:\n${[dialogue, ...takes.map((take) => take.line)].join("\n")}`,
+        overrideConfig: config || {},
+        jsonMode: true,
+      });
+      const retryParsed = parseJsonSafe(retry.text);
+      takes = distinctTakes(retryParsed.takes, dialogue, takes);
+      contextNote = contextNote || retryParsed.contextNote || "";
+    }
+
+    if (!takes.length) {
+      return res.status(502).json({ error: "The model repeated the original line. Try again for new dialogue approaches." });
+    }
     res.json({
-      contextNote: parsed.contextNote || "",
-      takes: Array.isArray(parsed.takes) ? parsed.takes.slice(0, 3) : [],
+      contextNote,
+      takes,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

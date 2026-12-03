@@ -36,6 +36,8 @@ router.post("/", (req, res) => {
     logline: body.logline || "",
     updatedAt: "Created just now",
     content: body.content ?? "",
+    blocks: Array.isArray(body.blocks) ? body.blocks : undefined,
+    titlePage: body.titlePage || undefined,
     beats: Array.isArray(body.beats) ? body.beats : [],
   };
 
@@ -57,6 +59,7 @@ router.put("/:id", (req, res) => {
     ...list[idx],
     ...req.body,
     id: list[idx].id,
+    blocks: Array.isArray(req.body?.blocks) ? req.body.blocks : list[idx].blocks,
     updatedAt: "Saved just now",
   };
 

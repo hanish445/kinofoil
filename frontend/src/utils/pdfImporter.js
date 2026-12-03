@@ -5,6 +5,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const SLUG_RE = /^(INT\.|EXT\.|EST\.|INT\.\/EXT\.|I\/E\.)\s*.*/i;
 const TRANS_RE = /^([A-Z\s]+TO:|FADE IN:|FADE OUT\.|CUT TO BLACK\.)$/;
+const ACT_LINE_RE = /^ACT\s+(?:ONE|TWO|THREE|FOUR|I{1,3}|IV|1|2|3|4)(?:\s*[-–:]\s*[AB])?$/i;
 const PAGE_NUM_RE = /^\d+\.?$/;
 const SCENE_NUM_RE = /^\d+[A-Z]?$/i;
 
@@ -120,6 +121,10 @@ function classifyLine(line, baseX) {
   const text = line.text;
   const isAllCaps = text === text.toUpperCase() && /[A-Z]/.test(text);
 
+  if (ACT_LINE_RE.test(text)) {
+    return "act-marker";
+  }
+
   if (SLUG_RE.test(text)) {
     return "slugline";
   }
@@ -144,6 +149,61 @@ function classifyLine(line, baseX) {
   }
 
   return "action";
+}
+
+function classifyLinesWithDialogueContext(lines, baseX) {
+  const rough = lines.map((line) => ({ ...line, type: classifyLine(line, baseX) }));
+  let speakerIsActive = false;
+
+  return rough.map((line, index) => {
+    const previous = rough[index - 1];
+    const next = rough[index + 1];
+    const previousGap = previous && previous.page === line.page
+      ? previous.y - line.y
+      : Number.POSITIVE_INFINITY;
+    const nextGap = next && next.page === line.page
+      ? line.y - next.y
+      : Number.POSITIVE_INFINITY;
+
+    if (["slugline", "transition", "act-marker"].includes(line.type)) {
+      speakerIsActive = false;
+      return line;
+    }
+
+    if (line.type === "character" && speakerIsActive && previousGap > 0 && previousGap <= 20) {
+      return { ...line, type: "dialogue" };
+    }
+
+    if (line.type === "character") {
+      const nextOffset = next ? next.x - baseX : Number.POSITIVE_INFINITY;
+      const hasDialogueCueBelow = Boolean(
+        next && next.page === line.page && nextGap > 0 && nextGap <= 20 &&
+        ["dialogue", "action"].includes(next.type) && nextOffset >= 25 && nextOffset < 145
+      );
+      const hasCueSpacingAbove = !previous || previous.page !== line.page || previous.type === "slugline" || previousGap >= 17;
+      if (hasDialogueCueBelow && hasCueSpacingAbove) {
+        speakerIsActive = true;
+        return line;
+      }
+      speakerIsActive = false;
+      return { ...line, type: "action" };
+    }
+
+    if (line.type === "parenthetical") {
+      if (speakerIsActive && previousGap > 0 && previousGap <= 20) return line;
+      speakerIsActive = false;
+      return { ...line, type: "action" };
+    }
+
+    if (line.type === "dialogue") {
+      if (speakerIsActive && previousGap > 0 && previousGap <= 20) return line;
+      speakerIsActive = false;
+      return { ...line, type: "action" };
+    }
+
+    speakerIsActive = false;
+    return line;
+  });
 }
 
 function mergeWrappedLines(classifiedLines) {
@@ -207,7 +267,12 @@ function serializeBlocksToFountain(blocks) {
       out.push(b.text);
     } else {
       // Action block: surround with blank lines so ALL CAPS action never masquerades as a cue
-      out.push("", b.text, "");
+      const shouldForceAction =
+        b.type === "action" &&
+        b.text.trim() === b.text.trim().toLocaleUpperCase() &&
+        /\p{L}/u.test(b.text) &&
+        b.text.trim().length <= 42;
+      out.push("", `${shouldForceAction ? "!" : ""}${b.text}`, "");
     }
   }
 
@@ -235,10 +300,7 @@ export async function extractFountainFromPdf(arrayBuffer) {
   }
 
   const baseX = detectBaseLeftMargin(allLines);
-  const classified = allLines.map((line) => ({
-    ...line,
-    type: classifyLine(line, baseX),
-  }));
+  const classified = classifyLinesWithDialogueContext(allLines, baseX);
 
   const mergedBlocks = mergeWrappedLines(classified);
   return serializeBlocksToFountain(mergedBlocks);
